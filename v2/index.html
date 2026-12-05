@@ -83,6 +83,22 @@
     .dobm-arrow { text-align: center; color: #e8710a; font-weight: 700; font-size: 13px; margin: 6px 0; }
     .dobm-fmt { font-size: 12px; color: #777; text-align: center; margin-top: 6px; }
     .dobm-warn { background: #fce8e6; color: #b3261e; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 14px; font-weight: 600; }
+    /* ---------- V21: วันเกิดเคยถูกแก้ / ผลกระทบก่อนแก้ ---------- */
+    .dob-flag { background: #fef7e0; color: #b06f00; border: 1px solid #f9d77e; border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 700; margin: 6px 0; text-align: left; }
+    .dob-flag small { font-weight: 400; }
+    .dob-flag.sm { font-size: 13px; padding: 3px 8px; margin: 4px 0 0; display: inline-block; }
+    .dob-hist { font-size: 13px; text-align: left; margin: 4px 0 8px; }
+    .dob-hist summary { cursor: pointer; color: #1a73e8; }
+    .dob-hist-row { border-top: 1px solid #eee; padding: 4px 0; }
+    .dob-after { background: #fce8e6; color: #b3261e; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+    .dob-lock { background: #fef7e0; color: #b06f00; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 6px 0; text-align: left; }
+    .dobm-impact { background: #f8f9fa; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 13px; text-align: left; }
+    .imp-sum { margin: 2px 0 4px; }
+    .imp-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    .imp-table th, .imp-table td { padding: 3px 4px; border-bottom: 1px solid #e5e5e5; text-align: left; font-size: 13px; }
+    .imp-worse td { background: #fce8e6; }
+    .imp-better td { background: #fff4d6; }
+    .imp-more { color: #777; font-size: 12px; margin-top: 4px; }
     .dobm-extra { background: #f8f9fa; border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 14px; }
     .dobm-check { display: flex; gap: 8px; align-items: center; margin-top: 12px; padding: 10px; border-radius: 8px;
       background: #fff8e1; border: 1px solid #ffe082; font-size: 15px; cursor: pointer; }
@@ -279,6 +295,7 @@
             <div id="overview"></div>
 
             <button class="btn-editdob" id="btnEditDob" onclick="toggleEditDob(true)" style="display:none;">✏ แก้วันเวลาเกิด</button>
+            <div class="dob-lock" id="dobLockNote" style="display:none;">🔒 เด็กคนนี้มีผลวัดแล้ว — แก้วันเกิดได้เฉพาะ Admin</div>
             <div id="editArea" style="display:none;">
               <label class="form-label fw-bold">แก้ไขวันเวลาเกิด:</label>
               <div id="editBirthDate" class="mb-3"></div>
@@ -334,7 +351,7 @@
 
       <button class="btn btn-link btn-sm mt-2 text-muted text-decoration-none" id="btnClose"
               onclick="liff.closeWindow()" style="display:none;">ปิดหน้าต่าง</button>
-      <div class="text-muted" style="font-size:0.7rem;opacity:.6;">v2 · 17-11-2026 22:45 · สิทธิ์ตามบทบาท</div>
+      <div class="text-muted" style="font-size:0.7rem;opacity:.6;">v2 · 05-12-2026 · ล็อกแก้วันเกิด</div>
     </div>
   </div>
 </div>
@@ -424,6 +441,7 @@
             ${body}
             <div class="dobm-fmt">รูปแบบ: วัน/เดือน/ปี ค.ศ. &nbsp;ชั่วโมง:นาที (24 ชั่วโมง)</div>
             ${warns.map(w => `<div class="dobm-warn">⚠ ${w}</div>`).join("")}
+            ${opt.impactHtml || ""}
             ${(opt.extra || []).length ? `<div class="dobm-extra"><b>การเปลี่ยนแปลงอื่น</b>${
               opt.extra.map(t => `<div>• ${dobmEsc(t)}</div>`).join("")}</div>` : ""}
             ${needCheck ? `<label class="dobm-check"><input type="checkbox">
@@ -446,6 +464,59 @@
       ok.onclick = () => { if (!ok.disabled) done(true); };
       wrap.querySelector(".dobm-cancel").focus();
     });
+  }
+
+  // =====================================================
+  // V21: ป้าย "วันเกิดเคยถูกแก้" + ประวัติ + ผลกระทบก่อนแก้วันเกิด
+  // =====================================================
+  const DOB_RISK = { High: "🔴", Medium: "🟡", Low: "🟢" };
+
+  /** ป้าย (ไม่พับ) — เฉพาะเคยแก้วันเกิดหลังมีผลวัดแล้ว */
+  function dobFlagHtml(dob, small) {
+    if (!dob || !dob.edited) return "";
+    return small ? `<div class="dob-flag sm">⚠ วันเกิดเคยถูกแก้</div>`
+      : `<div class="dob-flag">⚠ วันเกิดเคยถูกแก้ <small>(หลังมีผลวัดแล้ว — ตรวจอายุให้แน่ใจ)</small></div>`;
+  }
+
+  /** ประวัติแก้วันเกิด (พับไว้หลัง "ดูเพิ่ม") */
+  function dobHistHtml(dob) {
+    const list = (dob && dob.edits) || [];
+    if (!list.length) return "";
+    return `<details class="dob-hist"><summary>ดูเพิ่ม ▾ ประวัติแก้วันเกิด (${list.length})</summary>${
+      list.map(e => `<div class="dob-hist-row"><b>${dobmEsc(e.at)}</b> · ${dobmEsc(e.by || "-")}${
+        e.afterMeasure ? ' <span class="dob-after">หลังมีผลวัด</span>' : ""}<br>${dobmEsc(e.from)} → ${dobmEsc(e.to)}</div>`).join("")
+    }</details>`;
+  }
+
+  /** ตาราง "ผลวัดเดิมจะเปลี่ยนระดับอย่างไร" ในหน้าต่างยืนยัน (r จาก patient.dobImpact) */
+  function dobImpactHtml(r) {
+    if (!r || !r.nMeasure) return "";
+    const p = n => String(n).padStart(2, "0");
+    const fmt = ms => { const d = new Date(ms); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+    const rows = (r.rows || []).slice(0, 10).map(x =>
+      `<tr class="${x.change > 0 ? "imp-worse" : x.change < 0 ? "imp-better" : ""}"><td>${fmt(x.time)}</td><td><b>${x.bili}</b></td>
+        <td>${x.ageOld == null ? "-" : x.ageOld} → ${x.ageNew}</td><td>${DOB_RISK[x.riskOld] || "-"} → ${DOB_RISK[x.riskNew] || "-"}</td></tr>`).join("");
+    return `<div class="dobm-impact"><b>ผลวัดเดิม ${r.nMeasure} ค่า จะคิดใหม่ตามวันเกิดใหม่</b>
+      <div class="imp-sum">ระดับแย่ลง ${r.worse} · ดีขึ้น ${r.better} · เท่าเดิม ${r.same}</div>
+      ${r.better ? `<div class="dobm-warn">⚠ มี ${r.better} ค่าที่ดูปลอดภัยขึ้นหลังแก้ — ถ้าวันเกิดใหม่ผิด เด็กอาจได้รับการดูแลช้า ตรวจกับเวชระเบียนก่อนยืนยัน</div>` : ""}
+      <table class="imp-table"><tr><th>เจาะ</th><th>ค่า</th><th>อายุ (ชม.)</th><th>ระดับ</th></tr>${rows}</table>
+      ${(r.rows || []).length > 10 ? `<div class="imp-more">แสดง 10 ค่าล่าสุด จาก ${r.rows.length}</div>` : ""}</div>`;
+  }
+
+  /** มีผลวัดแล้ว + ไม่ใช่ Admin → แก้วันเกิดไม่ได้ */
+  function dobLockedFor(res, staff) {
+    if (!res) return false;
+    if (res.dobLocked) return true;
+    const d = res.patient && res.patient.dob;
+    return !!(d && d.nMeasure > 0 && !(staff && staff.isAdmin));
+  }
+
+  /** ตรวจก่อนแก้วันเกิด → html ผลกระทบ ("" = ยังไม่มีผลวัด / backend เก่า) · null = หยุด (แจ้งแล้ว) */
+  function dobImpactCheck(r) {
+    if (!r) return "";
+    if (r.locked) { alert("🔒 เด็กคนนี้มีผลวัดแล้ว " + r.nMeasure + " ค่า — แก้วันเกิดได้เฉพาะ Admin"); return null; }
+    if (r.beforeBirth) { alert("❌ วันเกิดใหม่อยู่หลังเวลาเจาะเลือดครั้งแรก — ตรวจวันเวลาอีกครั้ง"); return null; }
+    return dobImpactHtml(r);
   }
 
   /** วันเวลาเกิดสำหรับแสดงผล: 17/10/2026  08:30 น. + วันเสาร์ที่ 17 ต.ค. 2026 */
@@ -1043,10 +1114,12 @@
       if (p.gaText) rows.push(["อายุครรภ์", p.gaText + " สัปดาห์"]);
       $("patientDetails").innerHTML = rows.map(([k, v]) =>
         `<div class="data-row"><span class="data-label">${esc(k)}</span><span class="text-end">${v && v.html ? v.html : esc(v)}</span></div>`
-      ).join("");
+      ).join("") + dobFlagHtml(p.dob) + dobHistHtml(p.dob);   // V21: ป้าย (ไม่พับ) + ประวัติ (ดูเพิ่ม)
 
-      // แก้ DOB: ซ่อนไว้หลังปุ่ม · เฉพาะคนมีสิทธิ์
-      $("btnEditDob").style.display = r.canEdit ? "block" : "none";
+      // แก้ DOB: ซ่อนไว้หลังปุ่ม · เฉพาะคนมีสิทธิ์ · มีผลวัดแล้ว → Admin เท่านั้น
+      r.dobLocked = dobLockedFor(r, me);
+      $("btnEditDob").style.display = r.canEdit && !r.dobLocked ? "block" : "none";
+      $("dobLockNote").style.display = r.canEdit && r.dobLocked ? "block" : "none";
       $("editArea").style.display = "none";
       $("editBirthDate").value = p.birthInput || "";
       $("editBirthDate").setOriginal(p.birthInput || "", p.birthText);
@@ -1078,7 +1151,7 @@
 
   function toggleEditDob(on) {
     $("editArea").style.display = on ? "block" : "none";
-    $("btnEditDob").style.display = on ? "none" : (current && current.canEdit ? "block" : "none");
+    $("btnEditDob").style.display = on ? "none" : (current && current.canEdit && !current.dobLocked ? "block" : "none");
     if (on) setTimeout(() => $("editArea").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }
 
@@ -1193,7 +1266,7 @@
 
     const tag = isNew ? '<div class="mon-tag">🆕 ค่าใหม่</div>' : '<div class="mon-tag">ค่าล่าสุดของเครื่อง (ก่อนเปิดจอนี้)</div>';
     const who = rec.hn
-      ? `<div class="mon-hn">HN ${esc(rec.hn)}</div><div class="ov-sub">${esc(rec.name || "")}</div>` : "";
+      ? `<div class="mon-hn">HN ${esc(rec.hn)}</div><div class="ov-sub">${esc(rec.name || "")}</div>${rec.dobEdited ? dobFlagHtml({ edited: true }, true) : ""}` : "";
     const val = isNaN(rec.bili) ? "-" : rec.bili;
     let body;
     if (rec.error) {
@@ -1410,6 +1483,7 @@
     if (!current) return;
     const isUpdate = !!current.found;
     if (isUpdate && !current.canEdit) return alert("🔒 คุณไม่มีสิทธิ์แก้ไขข้อมูลผู้ป่วย");
+    if (isUpdate && current.dobLocked) return alert("🔒 เด็กคนนี้มีผลวัดแล้ว — แก้วันเกิดได้เฉพาะ Admin");
 
     const val = $(isUpdate ? "editBirthDate" : "newBirthDate").value;
     if (!val) return alert("กรุณาระบุวันเวลาเกิด");
@@ -1418,7 +1492,20 @@
     if (isUpdate) {
       const p = current.patient;
       if ((p.birthInput || "") === val) return alert("วันเวลาเกิดเหมือนเดิม — ไม่มีการเปลี่ยนแปลง");
+      // V21: ดูก่อนว่าผลวัดเดิมจะเปลี่ยนระดับอย่างไร (backend เก่าไม่มีคำสั่งนี้ → ข้ามไป)
+      let imp = null;
+      showBusy("กำลังตรวจผลวัดเดิม...");
+      try { imp = await api("patient.dobImpact", { hn: currentHn, birth: val }); }
+      catch (e) {
+        hideBusy();
+        if (e.auth) return;
+        if (!/ไม่รู้จักคำสั่ง/.test(e.message)) return alert("❌ " + e.message);
+      }
+      hideBusy();
+      const impactHtml = dobImpactCheck(imp);
+      if (impactHtml === null) return;
       ok = await confirmDob({
+        impactHtml: impactHtml,
         title: "⚠ ยืนยันการแก้ไขวันเวลาเกิด", tone: "edit", okText: "ยืนยันแก้ไข",
         info: [["HN", currentHn], ["ชื่อ", (p.first + " " + p.last).trim()]],
         oldVal: p.birthInput || "", oldRaw: p.birthText, newVal: val
@@ -1443,7 +1530,7 @@
         mode: isUpdate ? "update" : "create",
         fields: { birth: birth }
       });
-      current = { found: true, canEdit: me.canEdit, patient: r.patient };
+      current = { found: true, canEdit: me.canEdit, patient: r.patient, dobLocked: r.dobLocked };
       renderResult(current);          // ปิดช่องแก้ + โหลดภาพรวมใหม่ (อายุ/เกณฑ์คำนวณจาก DOB ใหม่)
       hideBusy();
       alert("✅ " + r.message);
